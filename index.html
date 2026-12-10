@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="description" content="在浏览器中校正凝胶图、标注泳道和 Marker、导出可编辑的 PowerPoint。">
-<title>Gel Marker Studio 3.3.7</title>
+<title>Gel Marker Studio 3.3.8</title>
 <style>:root {
   color-scheme: light;
   --ink: #24212d;
@@ -326,7 +326,7 @@ dialog[data-kind=report] {width: min(1120px,calc(100vw - 24px)); padding:20px}
   <div class="brand">
     <span class="brand-icon" aria-hidden="true"><i></i><i></i><i></i></span>
     <strong>Gel Marker Studio</strong>
-    <span class="version">3.3.7</span>
+    <span class="version">3.3.8</span>
   </div>
   <div class="app-actions">
     <button data-act="project-open">打开项目</button>
@@ -403,7 +403,7 @@ dialog[data-kind=report] {width: min(1120px,calc(100vw - 24px)); padding:20px}
             <p>导入后自动建议转正、裁切、色阶和泳道位置。</p>
             <div class="row welcome-actions"><button class="primary" data-act="open">选择图像</button><button data-act="sample">试用示例</button></div>
             <small>支持 8 / 16 位 TIFF、PNG、JPEG、WebP。可同时选多张曝光图。</small>
-            <a id="offline-download" href="./index.html" download="Gel-Marker-Studio-3.3.7.html" hidden>下载离线版</a>
+            <a id="offline-download" href="./index.html" download="Gel-Marker-Studio-3.3.8.html" hidden>下载离线版</a>
           </div>
         </div>
         <aside id="export-preview" class="export-preview" aria-labelledby="export-preview-title" hidden>
@@ -1654,7 +1654,7 @@ const $$ = sel => [...document.querySelectorAll(sel)];
 const byId = (items,id) => items.find(item=>item.id===id);
 const num = (v,min,max,fallback) => v==="" || v==null || !Number.isFinite(+v)?fallback:clamp(+v,min,max);
 const str = (v,n=140) => typeof v==="string"?v.slice(0,n):"";
-const appVersion="3.3.7";
+const appVersion="3.3.8";
 const defaults = {font:"Arial",top:12,laneSize:32,laneAngle:"auto",groupSize:38,markerGap:5,markerSize:30,
   markerUnitSize:null,markerTickLength:18,markerSide:"left",padding:12,fontSizing:1};
 const styleRanges={top:[0,100],laneSize:[7,100],groupSize:[7,100],markerGap:[0,100],markerSize:[7,100],
@@ -2733,6 +2733,15 @@ function applyStyleTemplate(all) {
 }
 const annotationRoles={lane:"泳道名称",title:"分组标题",free:"自定义文字",
   condition:"条件矩阵",marker:"Marker 刻度",unit:"Marker 单位",target:"目标条带"};
+function csvText(rows) {
+  const cell=value=>{
+    if(typeof value==="number") return String(value);
+    const text=String(value??"");
+    const literal=/^\s*[=+\-@]|^[\t\r\n]/.test(text)?"'"+text:text;
+    return '"'+literal.replace(/"/g,'""')+'"';
+  };
+  return "\ufeff"+rows.map(r=>r.map(cell).join(",")).join("\r\n")+"\r\n";
+}
 function annotationCSV(regions,cm) {
   const rows=[["区域","类别","泳道","文字","中心 X (cm)","中心 Y (cm)","字号 (pt)","角度 (°)"]];
   for(const reg of regions) {
@@ -2746,12 +2755,7 @@ function annotationCSV(regions,cm) {
         +(item.size*scale*72/2.54).toFixed(2),item.angle]);
     }
   }
-  const cell=value=>{
-    if(typeof value==="number") return String(value);
-    const literal=/^\s*[=+\-@]|^[\t\r\n]/.test(value)?"'"+value:value;
-    return '"'+literal.replace(/"/g,'""')+'"';
-  };
-  return "\ufeff"+rows.map(r=>r.map(cell).join(",")).join("\r\n")+"\r\n";
+  return csvText(rows);
 }
 function exportCheck(scene,cm,info,settings) {
   const heights=scene.items.filter(item=>item.type==="text").map(item=>item.size*cm*72/(2.54*scene.w));
@@ -2802,7 +2806,7 @@ function storedReport(value,regions) {
 
 function reportEntries(session) {
   const rows=project.regions.map(region=>({
-    id:region.id, region, image:source,
+    id:region.id, region, image:source, sourceName:project.image.name,
     name:project.regions.length===1?fileName(project.image.name):region.name
   })).concat(session.imports);
   const existing=new Map(rows.map(entry=>[entry.id,entry]));
@@ -2816,6 +2820,18 @@ function includedReportEntries(session) {
 
 function reportCaption(session,entry) {
   return session.settings.captions[entry.id]??entry.name;
+}
+
+function reportCSV(session) {
+  const rows=[["页码","图号","图注","来源文件","区域"]];
+  const pages=splitReportPages(includedReportEntries(session),session.settings.columns);
+  for(const [pageIndex,page] of pages.entries()) {
+    for(const [index,entry] of page.entries.entries()) {
+      const letter=session.settings.letters?String.fromCharCode(65+page.start+index):"";
+      rows.push([pageIndex+1,letter,reportCaption(session,entry),entry.sourceName,entry.region?.name||""]);
+    }
+  }
+  return csvText(rows);
 }
 
 function splitReportPages(entries,columns) {
@@ -2945,7 +2961,7 @@ function updateReportPreview(session) {
   $("#report-page").textContent=pageCount?`第 ${session.page+1} / ${pageCount} 页`:"0 页";
   for(const [act,disabled] of [
     ["report-prev",session.page===0],["report-next",session.page+1>=pageCount],
-    ["report-ppt",!pageCount],["report-png",!pageCount]
+    ["report-ppt",!pageCount],["report-png",!pageCount],["report-csv",!pageCount]
   ]) dialogBody.querySelector('[data-act="'+act+'"]').disabled=disabled||session.loading;
   if(!pageCount) {pane.innerHTML='<p>勾选需要放入周报的图。</p>';return;}
   const page=pages[session.page];
@@ -3015,7 +3031,7 @@ function reportDialog() {
     '<ul id="report-items" class="report-items"></ul>'+
     '<small class="report-hint">可添加 .gelweb、PNG、JPEG 或 WebP。额外加入的图保留到本次页面关闭。</small></fieldset>'+
     '<small id="report-status" class="report-hint" role="status">'+esc(session.status||"")+'</small></section></div>'+
-    '<div class="report-footer"><span>16:9 · 白底</span>'+btn("report-png","当前页 PNG")+btn("report-ppt","导出周报 PPT","primary")+'</div>');
+    '<div class="report-footer"><span>16:9 · 白底</span>'+btn("report-csv","图件清单 CSV")+btn("report-png","当前页 PNG")+btn("report-ppt","导出周报 PPT","primary")+'</div>');
   renderReportEntries(session);
   updateReportPreview(session);
   $("#report-files").addEventListener("change",event=>{
@@ -3041,12 +3057,12 @@ async function importReportEntries(session,files) {
         const value=sanitize(JSON.parse(await file.text()));
         const image=await loadProjectImage(value.image);
         imported=value.regions.slice(0,remaining).map(region=>({
-          id:"import-"+uid(),image,region,name:value.regions.length>1?name+" · "+region.name:name
+          id:"import-"+uid(),image,region,sourceName:file.name,name:value.regions.length>1?name+" · "+region.name:name
         }));
         if(value.regions.length>remaining) issues.push(file.name+"只添加了前 "+remaining+" 个区域。");
       } else {
         const {img:image}=await readGelSource(file);
-        imported=[{id:"import-"+uid(),image,name}];
+        imported=[{id:"import-"+uid(),image,sourceName:file.name,name}];
       }
       if(project?.historyId!==session.owner) break;
       const available=reportLimit-includedReportEntries(session).length;
@@ -3069,6 +3085,12 @@ function runReportAction(action,id) {
   if(action==="report") {reportDialog();return;}
   if(modal!=="report"||session.loading) return;
   if(action==="report-import") {$("#report-files").click();return;}
+  if(action==="report-csv") {
+    const base=fileName((session.settings.title.trim()||"胶图周报")+".csv");
+    download(reportCSV(session),base+"_图件清单.csv","text/csv;charset=utf-8");
+    setReportStatus(session,"已发起图件清单下载；请与原图和处理记录一同保存。");
+    return;
+  }
   if(action==="report-prev"||action==="report-next") {
     session.page+=action==="report-prev"?-1:1;
     updateReportPreview(session);return;
