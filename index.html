@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="description" content="在浏览器中校正凝胶图、标注泳道和 Marker、导出可编辑的 PowerPoint。">
-<title>Gel Marker Studio 3.3.9</title>
+<title>Gel Marker Studio 3.4.0</title>
 <style>:root {
   color-scheme: light;
   --ink: #24212d;
@@ -326,7 +326,7 @@ dialog[data-kind=report] {width: min(1120px,calc(100vw - 24px)); padding:20px}
   <div class="brand">
     <span class="brand-icon" aria-hidden="true"><i></i><i></i><i></i></span>
     <strong>Gel Marker Studio</strong>
-    <span class="version">3.3.9</span>
+    <span class="version">3.4.0</span>
   </div>
   <div class="app-actions">
     <button data-act="project-open">打开项目</button>
@@ -372,6 +372,7 @@ dialog[data-kind=report] {width: min(1120px,calc(100vw - 24px)); padding:20px}
         <button data-act="add-lane" data-image aria-pressed="false">点加泳道</button>
         <button data-act="lane-grid" data-image aria-pressed="false">按首尾定孔</button>
         <button data-act="lane-first" data-image>连续填名</button>
+        <button data-act="lane-default-names" data-image>默认填名</button>
         <button data-act="batch" data-image>批量粘贴</button>
         <button data-act="go-marker" data-image>Marker</button>
         <button id="live-preview-toggle" data-act="live-preview" aria-controls="export-preview" aria-pressed="true" data-image>同步预览</button>
@@ -383,6 +384,7 @@ dialog[data-kind=report] {width: min(1120px,calc(100vw - 24px)); padding:20px}
           <button data-act="group-rule-settings" title="统一调整当前区域的分组横线高度">横线高度</button>
           <button data-act="object-text">＋ 文字</button>
           <button data-act="object-line">＋ 横线</button>
+          <button data-act="caption-open">编辑图注</button>
           <button data-act="object-duplicate" data-selection>复制</button>
           <button data-act="object-delete" data-available>删除</button>
           <button data-act="object-clear" data-selection>取消选择</button>
@@ -403,7 +405,7 @@ dialog[data-kind=report] {width: min(1120px,calc(100vw - 24px)); padding:20px}
             <p>导入后自动建议转正、裁切、色阶和泳道位置。</p>
             <div class="row welcome-actions"><button class="primary" data-act="open">选择图像</button><button data-act="sample">试用示例</button></div>
             <small>支持 8 / 16 位 TIFF、PNG、JPEG、WebP。可同时选多张曝光图。</small>
-            <a id="offline-download" href="./index.html" download="Gel-Marker-Studio-3.3.9.html" hidden>下载离线版</a>
+            <a id="offline-download" href="./index.html" download="Gel-Marker-Studio-3.4.0.html" hidden>下载离线版</a>
           </div>
         </div>
         <aside id="export-preview" class="export-preview" aria-labelledby="export-preview-title" hidden>
@@ -1113,6 +1115,37 @@ function sourceColumns(layout,left,right) {
   };
 }
 const figureGelWidth=740;
+const figureCaptionFields=[
+  {key:"zh",label:"中文标题",limit:300,rows:2,size:25,bold:true},
+  {key:"en",label:"英文标题",limit:500,rows:3,size:23,bold:true},
+  {key:"notes",label:"泳道说明",limit:1500,rows:5,size:20,bold:false}
+];
+function sanitizeFigureCaption(value) {
+  return Object.fromEntries(figureCaptionFields.map(({key,limit})=>[
+    key,str(value?.[key],limit).replace(/\r\n?/g,"\n").trim()
+  ]));
+}
+function wrapFigureCaption(text,width,size,font,bold) {
+  textMeasure.font=`${bold?"bold ":""}${size}px "${font}",sans-serif`;
+  const fits=line=>textMeasure.measureText(line).width<=width-size;
+  const lines=[];
+  for(const paragraph of text.split("\n")) {
+    let line="";
+    const tokens=paragraph.match(/\p{Script=Han}[、。，！？；：）》」】]*|[^\s\p{Script=Han}]+|[^\S\n]+/gu)||[];
+    for(const word of tokens) {
+      if(fits(line+word)) {line+=word;continue;}
+      if(!word.trim()) continue;
+      if(line.trim()) lines.push(line.trimEnd());
+      line="";
+      for(const char of word) {
+        if(!fits(line+char)&&line) {lines.push(line);line="";}
+        line+=char;
+      }
+    }
+    lines.push(line.trimEnd());
+  }
+  return lines.join("\n");
+}
 function figureScene(region,c,reportStyle=null) {
   const layout=outputGelLayout(region,c), {rect,pieces,width}=layout;
   const W=figureGelWidth, H=rect.h*W/width;
@@ -1231,6 +1264,15 @@ function figureScene(region,c,reportStyle=null) {
     top=Math.min(top,item.type==="text"?y-bh/2:Math.min(y,item.y2)-weight);
     bot=Math.max(bot,item.type==="text"?y+bh/2:Math.max(y,item.y2)+weight);
   }
+  for(const {key,size,bold} of figureCaptionFields) {
+    const text=region.figureCaption?.[key];
+    if(!text) continue;
+    const wrapped=wrapFigureCaption(text,W-40,size,region.style.font,bold);
+    const item=sceneText(wrapped,W/2,0,size,region.style.font,{bold,kind:"caption-"+key});
+    item.y=bot+size*.6+item.h/2;
+    bot=item.y+item.h/2;
+    items.push(item);
+  }
   const padding=style.padding, dx=padding-left, dy=padding-top;
   const w=Math.ceil(right-left+2*padding), h=Math.ceil(bot-top+2*padding);
   const guideSize=clamp(spacing*.55,7,16);
@@ -1262,7 +1304,7 @@ function svgFigure(scene,image,interactive=false,selected=[],objectSettings=[],q
     const hit=data?`<rect x="${-o.w/2-3}" y="${-o.h/2-3}" width="${o.w+6}" height="${o.h+6}" rx="2" fill="${picked?"#bd80b31d":"transparent"}" stroke="${picked?outline:"none"}" stroke-width="1.4" vector-effect="non-scaling-stroke"/>`:"";
     const lines=o.lines.map((s,i)=>{
       const y=(i-(o.lines.length-1)/2)*o.lineHeight;
-      return `<text x="0" y="${y}" dy=".34em">${esc(s)}</text>`;
+      return `<text x="0" y="${y}" dy=".34em"${o.kind?.startsWith("caption-")?' xml:space="preserve"':""}>${esc(s)}</text>`;
     }).join("");
     return `<g${data}${lane} transform="translate(${o.x} ${o.y}) rotate(${o.angle})">${hit}<g fill="#101514" stroke="none" text-anchor="middle" font-size="${o.size}" font-family="${esc(o.family)}, sans-serif" font-weight="${o.bold?'700':'400'}" font-style="${o.italic?'italic':'normal'}">${lines}</g></g>`;
   });
@@ -1654,7 +1696,7 @@ const $$ = sel => [...document.querySelectorAll(sel)];
 const byId = (items,id) => items.find(item=>item.id===id);
 const num = (v,min,max,fallback) => v==="" || v==null || !Number.isFinite(+v)?fallback:clamp(+v,min,max);
 const str = (v,n=140) => typeof v==="string"?v.slice(0,n):"";
-const appVersion="3.3.9";
+const appVersion="3.4.0";
 const defaults = {font:"Arial",top:12,laneSize:32,laneAngle:"auto",groupSize:38,markerGap:5,markerSize:30,
   markerUnitSize:null,markerTickLength:18,markerSide:"left",padding:12,fontSizing:1};
 const styleRanges={top:[0,100],laneSize:[7,100],groupSize:[7,100],markerGap:[0,100],markerSize:[7,100],
@@ -1874,6 +1916,7 @@ function sanitize(value) {
       settings:{angle:num(p.angle,-180,180,0),black,white:num(p.white,black+1,100,100),gamma:num(p.gamma,...gammaRange,1),
         gray:p.gray!==false,invert:!!p.invert,mirrored:p.mirrored===true},style,lanes,
       conditions:sanitizeConditions(old.conditions,has),groupRuleY:num(old.groupRuleY,...groupRuleRange,null),
+      figureCaption:sanitizeFigureCaption(old.figureCaption),
       groups:list(old.groups,100).filter(g=>has(g.from)&&has(g.to)).map(g=>({
         id:idOK(g.id)?g.id:uid(),from:g.from,to:g.to,text:str(g.text,250),dy:num(g.dy,-500,500,0),size:num(g.size,7,100,null),line:g.line!==false,
         angle:num(g.angle,-360,360,0),bold:g.bold!==false,italic:!!g.italic,
@@ -1926,7 +1969,7 @@ function rawInfo() {
 }
 function newRegion(name,settings,crop) {
   return {id:uid(),name,complete:false,settings:{...settings},crop,cuts:[],trimHeight:true,style:{...defaults},lanes:[],groups:[],groupRuleY:null,conditions:[],ticks:[],targets:[],annotations:[],objectSettings:[],
-    unit:"bp",markerLane:"",preset:"",angleSuggested:settings.angle};
+    unit:"bp",markerLane:"",preset:"",angleSuggested:settings.angle,figureCaption:sanitizeFigureCaption()};
 }
 function detectLanePositions(reg) {
   return findLanes(rawPlane(reg),reg.crop).filter(l=>!inGelCut(reg.cuts,l.x)).slice(0,100);
@@ -2222,7 +2265,8 @@ function lanesPanel(reg) {
       toggle("lane-grid","按首尾定孔",ui.mode==="lane-grid")+toggle("pick-marker","点设 Marker",ui.mode==="pick-marker"))+
     note("框内 "+visible.length+" 条"+(hiddenCount?" · 框外或已删胶列 "+hiddenCount+" 条":"")+"。拖首尾竖线可等距联动，Alt 拖动可单独微调。"))+
     section("泳道名称与管理",'<div class="lane-management">'+
-      row(btn("batch",multi?"粘贴到所选":"批量粘贴")+btn("lane-first","连续填写")+btn("condition-open","条件矩阵"))+
+      row(btn("batch",multi?"粘贴到所选":"批量粘贴")+btn("lane-first","连续填写")+btn("lane-default-names","默认填名")+btn("condition-open","条件矩阵"))+
+      note("默认按框内从左到右填入 M、WT、Blank、1–8，保留已命名、隐藏和锁定的标签。第 12 条起保留原样。")+
       row((items?btn("lane-select-all","全选框内"):"")+
         (selectedCount?btn("lane-delete","删除所选（"+selectedCount+"）")+btn("lane-clear-selection","取消选择"):"")+
         (reg.lanes.length?btn("lane-clear-all","清空本区泳道"):""))+
@@ -2281,6 +2325,8 @@ function layoutPanel(reg) {
     '<div class="mini-grid">'+field("泳道字号",number("laneSize",s.laneSize,7,100))+field("分组字号",number("groupSize",s.groupSize,7,100))+
     field("顶部间距",number("top",s.top,0,100))+field("四周留白",number("padding",s.padding,0,100))+'</div>'+
     field("泳道名旋转角度",number("laneAngle",s.laneAngle==="auto"?"":s.laneAngle,-360,360,.1,"自动"))+presets("angle-all",s.laneAngle))+
+  section("胶图下方图注",row(btn("caption-open","编辑图注"))+
+    note(Object.values(reg.figureCaption||{}).some(Boolean)?"本区域已设置图注。":"可填写中文标题、英文标题和泳道说明。"))+
   section("排版模板",row(btn("style-save","保存当前样式")+btn("style-open","导入样式"))+
     note("支持导入桌面版 2.15 的 .gelstyle。"))+
   (l&&ui.view==="edit"?section("单泳道 · "+esc(laneTitle(reg,l)||"未命名"),'<div class="mini-grid">'+field("字号",number("item-size",l.size,7,100,1,"跟随全局"))+
@@ -2732,7 +2778,8 @@ function applyStyleTemplate(all) {
   pendingTemplate=null;dialog.close();say("样式已应用 · 可撤销");
 }
 const annotationRoles={lane:"泳道名称",title:"分组标题",free:"自定义文字",
-  condition:"条件矩阵",marker:"Marker 刻度",unit:"Marker 单位",target:"目标条带"};
+  condition:"条件矩阵",marker:"Marker 刻度",unit:"Marker 单位",target:"目标条带",
+  ...Object.fromEntries(figureCaptionFields.map(({key,label})=>["caption-"+key,label]))};
 function csvText(rows) {
   const cell=value=>{
     if(typeof value==="number") return String(value);
@@ -2750,8 +2797,9 @@ function annotationCSV(regions,cm) {
     for(const item of scene.items) {
       if(item.type!=="text") continue;
       const role=item.kind||item.key.split(":")[0];
+      const text=role.startsWith("caption-")?reg.figureCaption[role.slice(8)]:item.lines.join("\n");
       rows.push([reg.name,annotationRoles[role]||"文字",laneNumbers.get(item.annotationLane)??"",
-        item.lines.join("\n"),+(item.x*scale).toFixed(3),+(item.y*scale).toFixed(3),
+        text,+(item.x*scale).toFixed(3),+(item.y*scale).toFixed(3),
         +(item.size*scale*72/2.54).toFixed(2),item.angle]);
     }
   }
@@ -2788,7 +2836,7 @@ function sanitizeReport(value,regions) {
   const ids=values=>Array.isArray(values)?[...new Set(values.filter(id=>valid.has(id)))]:[];
   return {
     title:str(value?.title,80),
-    columns:[1,2,3].includes(value?.columns)?value.columns:0,
+    columns:[1,2,3,"single"].includes(value?.columns)?value.columns:0,
     style:["compact","original"].includes(value?.style)?value.style:"uniform",
     letters:value?.letters!==false,
     order:ids(value?.order),
@@ -2823,12 +2871,13 @@ function reportCaption(session,entry) {
 }
 
 function reportCSV(session) {
-  const rows=[["页码","图号","图注","来源文件","区域"]];
+  const rows=[["页码","图号","图注","来源文件","区域",...figureCaptionFields.map(({label})=>label)]];
   const pages=splitReportPages(includedReportEntries(session),session.settings.columns);
   for(const [pageIndex,page] of pages.entries()) {
     for(const [index,entry] of page.entries.entries()) {
       const letter=session.settings.letters?String.fromCharCode(65+page.start+index):"";
-      rows.push([pageIndex+1,letter,reportCaption(session,entry),entry.sourceName,entry.region?.name||""]);
+      rows.push([pageIndex+1,letter,reportCaption(session,entry),entry.sourceName,entry.region?.name||"",
+        ...figureCaptionFields.map(({key})=>entry.region?.figureCaption?.[key]||"")]);
     }
   }
   return csvText(rows);
@@ -2844,6 +2893,10 @@ function reportMarkdown(session) {
     for(const [index,entry] of page.entries.entries()) {
       const letter=session.settings.letters?String.fromCharCode(65+page.start+index)+" · ":"";
       lines.push("- "+letter+text(reportCaption(session,entry))+"（来源："+text(entry.sourceName)+"）");
+      for(const {key,label} of figureCaptionFields) {
+        const value=entry.region?.figureCaption?.[key];
+        if(value) lines.push("  - "+label+"："+value.split("\n").map(text).join("<br>"));
+      }
     }
     lines.push("");
   }
@@ -2851,6 +2904,7 @@ function reportMarkdown(session) {
 }
 
 function splitReportPages(entries,columns) {
+  if(columns==="single") return entries.map((entry,start)=>({start,entries:[entry],columns:1}));
   const size=columns?columns*2:6;
   const pages=[];
   for(let start=0;start<entries.length;start+=size) {
@@ -2979,10 +3033,17 @@ function updateReportPreview(session) {
     ["report-prev",session.page===0],["report-next",session.page+1>=pageCount],
     ["report-ppt",!pageCount],["report-png",!pageCount],["report-csv",!pageCount],["report-md",!pageCount]
   ]) dialogBody.querySelector('[data-act="'+act+'"]').disabled=disabled||session.loading;
+  const captionHint=$("#report-caption-hint");
+  captionHint.textContent="";
   if(!pageCount) {pane.innerHTML='<p>勾选需要放入周报的图。</p>';return;}
   const page=pages[session.page];
   try {
-    pane.innerHTML=svgFigure(reportScene(session,page),page.entries.map(entry=>reportPreviewImage(session,entry)));
+    const scene=reportScene(session,page);
+    pane.innerHTML=svgFigure(scene,page.entries.map(entry=>reportPreviewImage(session,entry)));
+    if(scene.items.some(item=>item.kind?.startsWith("caption-")&&item.size<11)) {
+      captionHint.textContent=session.settings.columns==="single"?
+        "当前页图注较小，可用单图导出查看完整尺寸。":"当前页图注较小，可选择「每页一图」增大显示。";
+    }
   } catch(error) {
     pane.textContent=error.message||"无法生成预览。";
     for(const b of dialogBody.querySelectorAll('[data-act="report-ppt"],[data-act="report-png"]')) b.disabled=true;
@@ -3001,7 +3062,7 @@ function renderReportEntries(session,focus) {
   const rows=reportEntries(session), selected=new Set(includedReportEntries(session).map(entry=>entry.id));
   $("#report-items").innerHTML=rows.map((entry,index)=>{
     const id=esc(entry.id), label=esc(entry.name), checked=selected.has(entry.id);
-    const input='<input type="text" data-report-caption="'+id+'" aria-label="图注：'+label+'" maxlength="90" value="'+esc(reportCaption(session,entry))+'">';
+    const input='<input type="text" data-report-caption="'+id+'" aria-label="周报图件标题：'+label+'" maxlength="90" value="'+esc(reportCaption(session,entry))+'">';
     const toggle='<input type="checkbox" data-report-include="'+id+'" aria-label="加入周报：'+label+'" '+(checked?"checked":"")+'>';
     const move=(direction,symbol,disabled)=>'<button type="button" data-act="report-'+direction+'" data-value="'+id+'" aria-label="'+(direction==="up"?"上移":"下移")+' '+label+'" '+(disabled?"disabled":"")+'>'+symbol+'</button>';
     return '<li><div class="report-entry-name">'+toggle+'<span title="'+label+'">'+label+'</span></div><div class="report-entry-edit">'+input+
@@ -3037,7 +3098,7 @@ function reportDialog() {
     '<div id="report-preview" class="report-preview"></div><div class="report-navigation">'+
     btn("report-prev","上一页")+'<span id="report-page" aria-live="polite"></span>'+btn("report-next","下一页")+'</div></section>'+
     '<section class="report-controls" aria-label="周报设置"><fieldset id="report-fields"><label>周报标题<input id="report-title" maxlength="80" type="text" placeholder="例如 本周凝胶结果" value="'+esc(settings.title)+'"></label>'+
-    '<div class="mini-grid"><label>每行图数<select id="report-columns">'+[[0,"自动"],[1,"一张"],[2,"两张"],[3,"三张"]]
+    '<div class="mini-grid"><label>图件布局<select id="report-columns">'+[[0,"自动"],[1,"每行一张"],[2,"每行两张"],[3,"每行三张"],["single","每页一图"]]
       .map(([value,label])=>'<option value="'+value+'" '+(settings.columns===value?"selected":"")+'>'+label+'</option>').join("")+
     '</select></label><label>图内文字<select id="report-style">'+[["uniform","统一"],["compact","紧凑"],["original","沿用原图"]]
       .map(([value,label])=>'<option value="'+value+'" '+(settings.style===value?"selected":"")+'>'+label+'</option>').join("")+'</select></label></div>'+
@@ -3045,7 +3106,8 @@ function reportDialog() {
     '<div class="report-picker"><strong>加入周报的图</strong><span id="report-selected"></span>'+btn("report-import","＋ 添加图")+
       '<input type="file" id="report-files" accept=".gelweb,image/png,image/jpeg,image/webp" multiple hidden></div>'+
     '<ul id="report-items" class="report-items"></ul>'+
-    '<small class="report-hint">可添加 .gelweb、PNG、JPEG 或 WebP。额外加入的图保留到本次页面关闭。</small></fieldset>'+
+    '<small class="report-hint">此处填写周报图件标题。项目中的胶图下方图注随图加入，并随版式缩放。可添加 .gelweb、PNG、JPEG 或 WebP。额外加入的图保留到本次页面关闭。</small></fieldset>'+
+    '<small id="report-caption-hint" class="report-hint" aria-live="polite"></small>'+
     '<small id="report-status" class="report-hint" role="status">'+esc(session.status||"")+'</small></section></div>'+
     '<div class="report-footer"><span>16:9 · 白底</span>'+btn("report-md","图注 Markdown")+btn("report-csv","图件清单 CSV")+btn("report-png","当前页 PNG")+btn("report-ppt","导出周报 PPT","primary")+'</div>');
   renderReportEntries(session);
@@ -3165,7 +3227,7 @@ function changeReport(event) {
   const session=reportSession, {settings}=session, item=event.target;
   const {reportCaption:caption,reportInclude:include}=item.dataset;
   if(item.id==="report-title") settings.title=str(item.value,80);
-  else if(item.id==="report-columns") {settings.columns=+item.value;session.page=0;}
+  else if(item.id==="report-columns") {settings.columns=item.value==="single"?"single":+item.value;session.page=0;}
   else if(item.id==="report-style") settings.style=item.value;
   else if(item.id==="report-letters") settings.letters=item.checked;
   else if(caption) settings.captions[caption]=str(item.value,90);
@@ -3357,6 +3419,34 @@ function positionLaneEditor() {
 }
 window.addEventListener("resize",()=>{if(dialog.open&&modal==="lane")positionLaneEditor();});
 const nameableLanes=reg=>visibleLanes(reg).filter(l=>!objectSetting(reg,"lane:"+l.id)?.locked);
+const defaultLaneNames=["M","WT","Blank","1","2","3","4","5","6","7","8"];
+function applyDefaultLaneNames(reg) {
+  const lanes=visibleLanes(reg), names=defaultLaneNames;
+  if(!lanes.length) {say("框内没有泳道，请先添加泳道。");return;}
+  const otherMarker=reg.markerLane&&reg.markerLane!==lanes[0].id;
+  const changes=[];
+  let kept=0;
+  for(const [i,l] of lanes.slice(0,names.length).entries()) {
+    if(l.name||l.labelHidden||objectSetting(reg,"lane:"+l.id)?.locked||l.id===reg.markerLane) {kept++;continue;}
+    if(i===0&&otherMarker) continue;
+    changes.push({l,name:names[i]});
+  }
+  if(changes.length) mutate(()=>changes.forEach(({l,name})=>{l.name=name;}));
+  const notes=["已填 "+changes.length+" 条"];
+  if(kept) notes.push("保留 "+kept+" 条已有、隐藏、锁定或 Marker 标签");
+  if(lanes.length<names.length) notes.push("框内仅 "+lanes.length+" 条，未使用其余默认名");
+  if(lanes.length>names.length) notes.push("第 12 条起保留原样");
+  if(otherMarker) notes.push("Marker 已另设，首条保留原样");
+  else if(changes.some(({name})=>name==="M")) notes.push("M 是名称，可在 Marker 面板单独指定刻度泳道");
+  say(notes.join("；")+"。名称可继续编辑。");
+}
+function figureCaptionEditor(reg) {
+  promptDialog("figure-caption","编辑胶图下方图注",
+    note("图注随当前区域保存与导出。可换行，留空的项目省略。")+
+    figureCaptionFields.map(({key,label,limit,rows},i)=>field(label,
+      `<textarea id="caption-${key}" rows="${rows}" maxlength="${limit}"${i?"":" data-modal-focus"}>\n${esc(reg.figureCaption?.[key]||"")}</textarea>`)).join("")+
+    row(btn("caption-cancel","取消")+btn("caption-save","应用到成图","primary")));
+}
 const batchLanes=reg=>nameableLanes(reg).filter(l=>l.id!==reg.markerLane);
 const selectedLanes=reg=>visibleLanes(reg).filter(l=>ui.objects.includes("lane:"+l.id));
 function selectLaneRows(reg,id,event) {
@@ -4109,6 +4199,17 @@ function runAction(act,value,el,event) {
       mutate(()=>ls.forEach((l,i)=>{l.x=positions[i];l.manual=true;}));
     },
     "lane-select":()=>selectLaneRows(reg,value,event),"lane-rename":()=>laneEditor(ui.lane),
+    "lane-default-names":()=>applyDefaultLaneNames(reg),
+    "caption-open":()=>figureCaptionEditor(reg),
+    "caption-cancel":()=>dialog.close(),
+    "caption-save":()=>{
+      const value=sanitizeFigureCaption(Object.fromEntries(figureCaptionFields.map(({key})=>[key,$("#caption-"+key).value])));
+      if(figureCaptionFields.some(({key})=>value[key]!==reg.figureCaption?.[key])) {
+        mutate(()=>{reg.figureCaption=value;});
+      }
+      dialog.close();
+      say("已保存本区域图注。");
+    },
     "lane-clear-selection":()=>{ui.lane="";ui.tick="";ui.objects=[];render();},
     "lane-first":()=>{
       const lanes=nameableLanes(reg);
