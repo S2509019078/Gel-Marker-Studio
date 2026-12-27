@@ -1,0 +1,10 @@
+{
+  "name": "gel-studio-regression",
+  "private": true,
+  "scripts": {
+    "test": "node regression.cjs"
+  },
+  "devDependencies": {
+    "playwright": "1.66.1"
+  }
+}

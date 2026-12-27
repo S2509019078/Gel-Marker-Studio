@@ -1,0 +1,5 @@
+node_modules/
+__pycache__/
+legacy-*.js
+legacy.css
+out-*.js

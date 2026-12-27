@@ -1,0 +1,1 @@
+{"name":"gel-studio-ie-build","private":true,"version":"3.8.2","dependencies":{"@babel/core":"7.29.21","@babel/preset-env":"7.29.20","acorn":"8.19.2","core-js-bundle":"3.52.0"}}
